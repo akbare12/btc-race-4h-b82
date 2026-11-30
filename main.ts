@@ -4,7 +4,7 @@ const MIC = 1000000n, SYM = 'CBBTC', CH = 400n * MIC, PB = 246500000n, XC = 100n
 let qs = 8, ps = 5, qsc = 6;
 const closes: bigint[] = [], highs: bigint[] = [], lows: bigint[] = [], deps: bigint[] = [];
 let e15: bigint | null = null, e38: bigint | null = null, entryBar: number | null = null, peak = 0n, trades = 0;
-let exiting = false, probe = 'idle', probeId = '', probeUntil = 0, trim = 'idle', trimId = '';
+let exiting = false, probe = 'idle', probeId = '', probeSellId = '', probeUntil = 0, trim = 'idle', trimId = '';
 const abs = (x: bigint) => (x < 0n ? -x : x);
 const qtyFor = (usd: bigint, price: bigint) => (usd * 10n ** BigInt(qs + ps)) / (price * 10n ** BigInt(qsc));
 const roc = (n: number) => { const c = closes[closes.length - 1], o = closes[closes.length - 1 - n]; return ((c - o) * 10000n) / o; };
@@ -19,14 +19,15 @@ await runBars({
     const i = s.seq - s.warmupBars, c = BigInt(bar.c);
     closes.push(c); highs.push(BigInt(bar.h)); lows.push(BigInt(bar.l)); deps.push(BigInt(bar.c_depth[0]));
     e15 = e15 === null ? c : e15 + ((c - e15) * 2n) / 16n; e38 = e38 === null ? c : e38 + ((c - e38) * 2n) / 39n;
-    for (const f of b.fills) { if (f.status !== 'filled') { if (f.client_id === probeId) { probe = 'idle'; probeUntil = i + 1; } if (f.client_id === trimId) trim = 'idle'; continue; } trades++; if (f.client_id === probeId) probe = 'held'; if (f.client_id === trimId) trim = 'trimmed'; }
+    for (const f of b.fills) { if (f.status !== 'filled') { if (f.client_id === probeId) { probe = 'idle'; probeUntil = i + 1; } if (f.client_id === trimId) trim = 'idle'; if (f.client_id === probeSellId) probe = 'held'; continue; } trades++; if (f.client_id === probeId) probe = 'held'; if (f.client_id === trimId) trim = 'trimmed'; }
+    if (probe === 'cool' && i >= probeUntil) probe = 'idle';
     const held = s.positions.get(SYM), qty = held?.qty ?? 0n, cost = held?.cost ?? 0n;
     if (qty > 0n && entryBar === null) entryBar = i;
     if (qty === 0n) { entryBar = null; peak = 0n; exiting = false; trim = 'idle'; }
     const val = qty > 0n ? s.value(SYM, qty) : 0n, gain = val - cost, gb = cost > 0n ? (gain * 10000n) / cost : 0n;
     if (qty > 0n && gb > peak) peak = gb;
     const sellUsd = (id: string) => { const q = qtyFor(XC, c); return sell(q === 0n || q > qty ? qty : q, id); };
-    if (probe === 'held' && qty > 0n) { probe = 'cool'; probeUntil = i + 12; return [sell(qty, 'ps' + i)]; }
+    if (probe === 'held' && qty > 0n) { probe = 'cool'; probeUntil = i + 12; probeSellId = 'ps' + i; return [sell(qty, probeSellId)]; }
     if (probe === 'held') probe = 'cool';
     if (qty > 0n) {
       const stale = entryBar !== null && entryBar < 220 && i - entryBar >= 60 && gain < WIN;
